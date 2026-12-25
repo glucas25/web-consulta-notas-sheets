@@ -1,0 +1,19 @@
+{
+  "institution": {
+    "name": "Unidad Educativa Fiscal \"Juan León Mera\"",
+    "academicPeriod": "Período de demostración"
+  },
+  "logos": {
+    "primary": "",
+    "secondary": ""
+  },
+  "contact": {
+    "address": "",
+    "phone": "",
+    "email": "",
+    "website": ""
+  },
+  "dataSource": {
+    "csvUrl": ""
+  }
+}

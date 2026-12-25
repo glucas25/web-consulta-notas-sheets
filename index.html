@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Consulta de Boletas - U.E.F. Juan León Mera</title>
+    <title>Consulta de Notas</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="admin-stats.css">
     <script src="theme.js"></script>
@@ -47,10 +47,14 @@
 
     <div class="container">
         <div class="header">
-            <!-- Logo eliminado -->
-            <div class="institution-name">Unidad Educativa Fiscal "Juan León Mera"</div>
+            <div class="institution-logos">
+                <img id="institutionLogoPrimary" alt="" hidden>
+                <img id="institutionLogoSecondary" alt="" hidden>
+            </div>
+            <div class="institution-name" id="institutionName">Institución educativa</div>
             <h1>📚 Consulta de Notas de Estudiantes</h1>
-            <p>Primer Trimestre 2025</p>
+            <p id="academicPeriod"></p>
+            <p id="dataSourceNotice" hidden></p>
         </div>
 
         <!-- Panel de administrador (oculto por defecto) -->
@@ -112,8 +116,9 @@
 
         <div class="loading" id="loading">
             <div class="spinner"></div>
-            <p id="loadingText">Cargando datos desde Google Sheets...</p>
+            <p id="loadingText">Cargando datos...</p>
         </div>
+        <footer class="institution-contact" id="institutionContact"></footer>
 
         <div class="error-message" id="errorMessage"></div>
         <div class="success-message" id="successMessage"></div>
@@ -172,8 +177,6 @@
         </div>
     </div>
 
-    <!-- PapaParse para procesar CSV -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

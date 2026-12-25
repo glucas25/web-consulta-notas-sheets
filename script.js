@@ -4,15 +4,12 @@
  * En esta sección definimos las variables principales que usaremos en toda la aplicación
  */
 
-// Esta es la URL donde está publicada nuestra hoja de Google Sheets como CSV
-// El formato CSV es como una tabla de Excel pero en texto plano, más fácil de procesar
-//Agregar el url de csv
-//La hoja debe contener los campos Source.name, ID_STD, APELLIDOS Y NOMBRES, SUBNIVEL, CURSO, PARALELO, ASIGNATURA, DOCENTE, PERIODO LECTIVO, TRIM-1, TRIM-2, TRIM-3, PROM, SPL, PROMEDIO, ESTADO
-const GOOGLE_SHEET_URL = '';
 // Variables globales que usaremos en toda la aplicación
 let studentData = [];        // Aquí guardaremos todos los datos de los estudiantes
 let lastUpdateTime = null;   // Guarda la última vez que actualizamos los datos
 let isAdminLoggedIn = false; // Controla si el administrador ha iniciado sesión
+let institutionConfig = null;
+let studentDataSource = 'mock';
 
 // Objeto con las credenciales del administrador
 // En un sistema real, esto debería estar en el servidor por seguridad
@@ -109,7 +106,53 @@ function logoutAdmin() {
     showSuccessMessage('Sesión administrativa cerrada');
 }
 
-// Cargar datos desde Google Sheets
+function applyInstitutionConfig(config) {
+    const institution = config.institution || {};
+    const logos = config.logos || {};
+    const contact = config.contact || {};
+
+    document.title = `Consulta de Notas - ${institution.name || 'Institución educativa'}`;
+    document.getElementById('institutionName').textContent = institution.name || 'Institución educativa';
+    document.getElementById('academicPeriod').textContent = institution.academicPeriod || '';
+
+    [
+        ['institutionLogoPrimary', logos.primary],
+        ['institutionLogoSecondary', logos.secondary]
+    ].forEach(([elementId, source]) => {
+        const image = document.getElementById(elementId);
+        if (source) {
+            image.src = source;
+            image.alt = `Logo ${institution.name || 'institucional'}`;
+            image.hidden = false;
+        } else {
+            image.hidden = true;
+        }
+    });
+
+    const contactDetails = [
+        contact.address,
+        contact.phone,
+        contact.email,
+        contact.website
+    ].filter(Boolean);
+    document.getElementById('institutionContact').textContent = contactDetails.join(' · ');
+}
+
+function loadPapaParse() {
+    if (window.Papa) {
+        return Promise.resolve(window.Papa);
+    }
+
+    return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js';
+        script.onload = () => resolve(window.Papa);
+        script.onerror = () => reject(new Error('No se pudo cargar el analizador CSV. Compruebe su conexión a internet.'));
+        document.head.appendChild(script);
+    });
+}
+
+// Cargar datos de la hoja configurada o datos ficticios para pruebas
 async function loadData() {
     showLoading();
     hideMessages();
@@ -119,57 +162,72 @@ async function loadData() {
     }
 
     try {
-        // Agregar timestamp para evitar cache
-        const url = GOOGLE_SHEET_URL + '&t=' + new Date().getTime();
-        
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Error HTTP: ${response.status}`);
-        }
-        
-        const csvText = await response.text();
-        
-        // Parsear CSV con PapaParse
-        Papa.parse(csvText, {
-            header: true,
-            skipEmptyLines: true,
-            transformHeader: function(header) {
-                // Limpiar encabezados
-                return header.trim();
-            },
-            complete: function(results) {
-                if (results.errors.length > 0) {
-                    console.warn('Errores en el CSV:', results.errors);
-                }
-                
-                studentData = results.data.filter(row => {
-                    // Filtrar filas que tengan al menos ID_STD
-                    return row['ID_STD'] && row['ID_STD'].toString().trim() !== '';
-                });
-                
-                lastUpdateTime = new Date();
-                hideLoading();
-                
-                // Mostrar estadísticas solo si admin está logueado
-                if (isAdminLoggedIn) {
-                    updateStatistics();
-                    showSuccessMessage(`Datos actualizados: ${studentData.length} registros cargados.`);
-                }
-                
-                console.log('Datos cargados:', studentData.slice(0, 3)); // Mostrar primeros 3 registros
-                console.log('Columnas detectadas:', Object.keys(studentData[0] || {}));
-            },
-            error: function(error) {
-                throw new Error('Error al parsear CSV: ' + error.message);
+        if (!institutionConfig) {
+            const configResponse = await fetch('./institution.json');
+            if (!configResponse.ok) {
+                throw new Error(`No se pudo cargar institution.json (HTTP ${configResponse.status}).`);
             }
-        });
+            institutionConfig = await configResponse.json();
+            applyInstitutionConfig(institutionConfig);
+        }
 
+        const csvUrl = institutionConfig.dataSource?.csvUrl?.trim();
+        if (!csvUrl) {
+            const mockResponse = await fetch('./mock-data.json');
+            if (!mockResponse.ok) {
+                throw new Error(`No se pudieron cargar los datos de prueba (HTTP ${mockResponse.status}).`);
+            }
+            studentData = await mockResponse.json();
+            if (!Array.isArray(studentData)) {
+                throw new Error('mock-data.json debe contener una lista de registros.');
+            }
+            studentDataSource = 'mock';
+        } else {
+            const papa = await loadPapaParse();
+            const separator = csvUrl.includes('?') ? '&' : '?';
+            const response = await fetch(`${csvUrl}${separator}t=${Date.now()}`);
+            if (!response.ok) {
+                throw new Error(`No se pudo descargar el CSV (HTTP ${response.status}).`);
+            }
+            const csvText = await response.text();
+            studentData = await new Promise((resolve, reject) => {
+                papa.parse(csvText, {
+                    header: true,
+                    skipEmptyLines: true,
+                    transformHeader: header => header.trim(),
+                    complete: results => {
+                        if (results.errors.length > 0) {
+                            console.warn('Advertencias al analizar el CSV:', results.errors);
+                        }
+                        resolve(results.data);
+                    },
+                    error: reject
+                });
+            });
+            studentDataSource = 'sheet';
+        }
+
+        studentData = studentData.filter(row => row['ID_STD'] && row['ID_STD'].toString().trim() !== '');
+        if (studentData.length === 0) {
+            throw new Error('La fuente de datos no contiene registros con ID_STD.');
+        }
+
+        const sourceNotice = document.getElementById('dataSourceNotice');
+        sourceNotice.hidden = studentDataSource !== 'mock';
+        sourceNotice.textContent = 'Modo de prueba: se muestran datos ficticios.';
+
+        lastUpdateTime = new Date();
+        hideLoading();
+
+        if (isAdminLoggedIn) {
+            updateStatistics();
+            const sourceLabel = studentDataSource === 'mock' ? 'datos ficticios de prueba' : 'datos de la hoja';
+            showSuccessMessage(`Se cargaron ${studentData.length} registros (${sourceLabel}).`);
+        }
     } catch (error) {
         console.error('Error al cargar datos:', error);
         hideLoading();
-        if (isAdminLoggedIn) {
-            showErrorMessage('No se pudieron cargar los datos. Verifique la conexión a internet y que el enlace de Google Sheets sea válido.');
-        }
+        showErrorMessage(`No se pudieron cargar los datos: ${error.message}`);
     } finally {
         if (isAdminLoggedIn) {
             document.getElementById('refreshBtn').disabled = false;
@@ -183,6 +241,25 @@ async function loadData() {
  * Esta sección contiene las funciones para calcular estadísticas avanzadas
  * que se muestran en el panel de administrador
  */
+
+function normalizeText(text) {
+    return text?.normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+}
+
+function isQualitativeSubject(asignatura, subnivel) {
+    const qualitativeSubjects = [
+        'animacion a la lectura',
+        'orientacion vocacional y profesional'
+    ];
+    const normalizedAsignatura = normalizeText(asignatura);
+    const normalizedSubnivel = normalizeText(subnivel);
+
+    return normalizedSubnivel?.includes('elemental') ||
+        (normalizedSubnivel?.includes('superior') && qualitativeSubjects.includes(normalizedAsignatura));
+}
 
 /**
  * Calcula todas las estadísticas detalladas del sistema
@@ -624,33 +701,6 @@ function mostrarCalificaciones(studentRecords) {
 
 
         // Función para formatear notas en la tabla - CORREGIDA
-        function normalizeText(text) {
-            // Función para normalizar texto: quitar tildes y convertir a minúsculas
-            return text?.normalize("NFD")
-                       .replace(/[\u0300-\u036f]/g, "") // Quita tildes
-                       .toLowerCase()
-                       .trim();
-        }
-
-        function isQualitativeSubject(asignatura, subnivel) {
-            // Comprobar si es una asignatura que siempre usa calificación cualitativa
-            const qualitativeSubjects = [
-                'animacion a la lectura',
-                'orientacion vocacional y profesional'
-            ];
-            
-            // Normalizar la asignatura para la comparación
-            const normalizedAsignatura = normalizeText(asignatura);
-            const normalizedSubnivel = normalizeText(subnivel);
-            
-            // Verificar si es nivel elemental o si es una asignatura especial en básica superior
-            return (
-                normalizedSubnivel?.includes('elemental') ||
-                (normalizedSubnivel?.includes('superior') && 
-                qualitativeSubjects.includes(normalizedAsignatura))
-            );
-        }
-
         function formatGrade(nota) {
             if (nota === null || nota === undefined) {
                 return '<span class="grade-cell" style="background: #e5e7eb; color: #6b7280; border: 1px solid #d1d5db;">-</span>';
@@ -739,7 +789,7 @@ function showLoading() {
 function hideLoading() {
     document.getElementById('loading').style.display = 'none';
     document.getElementById('searchBtn').disabled = false;
-    document.getElementById('loadingText').textContent = 'Cargando datos desde Google Sheets...';
+    document.getElementById('loadingText').textContent = 'Cargando datos...';
 }
 
 function showErrorMessage(message) {

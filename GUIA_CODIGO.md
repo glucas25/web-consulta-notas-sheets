@@ -11,13 +11,13 @@
  * -----------------------
  * Al inicio del archivo tenemos las variables principales:
  * 
- * const GOOGLE_SHEET_URL = '...';
- * - Esta es la URL de donde obtenemos los datos
- * - Está configurada como CSV para que sea fácil de procesar
+ * institution.json
+ * - Configura el nombre, período, logos, datos de contacto y la fuente de datos
+ * - Si dataSource.csvUrl está vacío, se utiliza mock-data.json
  * 
  * let studentData = [];
  * - Array que guarda todos los datos de los estudiantes
- * - Se llena cuando cargamos datos de Google Sheets
+ * - Se llena con el CSV configurado o con los datos ficticios de prueba
  * 
  * let lastUpdateTime = null;
  * - Guarda la hora de la última actualización de datos
@@ -28,11 +28,10 @@
  * 2. CARGA DE DATOS
  * ----------------
  * La función loadData() es asíncrona y hace lo siguiente:
- * 1. Muestra un indicador de carga
- * 2. Hace una petición a Google Sheets
- * 3. Convierte los datos CSV a un formato que JavaScript puede usar
- * 4. Guarda los datos en studentData
- * 5. Actualiza las estadísticas si el admin está conectado
+ * 1. Carga institution.json y actualiza la identidad institucional
+ * 2. Carga el CSV configurado o mock-data.json si no hay URL
+ * 3. Guarda los registros en studentData
+ * 4. Actualiza las estadísticas si el admin está conectado
  * 
  * 3. BÚSQUEDA DE ESTUDIANTES
  * ------------------------
